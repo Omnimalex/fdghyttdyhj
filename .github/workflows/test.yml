@@ -1,0 +1,36 @@
+name: Test Music Bot
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies
+        run: pip install -U -r requirements.txt
+
+      - name: Run Bot
+        env:
+          OWNER_ID: ${{ secrets.OWNER_ID }}
+          MONGO_URL: ${{ secrets.MONGO_URL }}
+          LOGGER_ID: ${{ secrets.LOGGER_ID }}
+          COOKIES_URL: ${{ secrets.COOKIES_URL }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          SESSION: ${{ secrets.SESSION }}
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+        run: bash start
