@@ -5,6 +5,7 @@
 
 import os
 import re
+import shutil
 import yt_dlp
 import random
 import asyncio
@@ -35,6 +36,7 @@ class YouTube:
         self.checked = False
         self.cookie_dir = "FemlyMusic/cookies"
         self.warned = False
+        self.has_aria2 = shutil.which("aria2c") is not None
         self.regex = re.compile(
             r"(https?://)?(www\.|m\.|music\.)?"
             r"(youtube\.com/(watch\?v=|shorts/|playlist\?list=)|youtu\.be/)"
@@ -48,6 +50,7 @@ class YouTube:
 
     def get_cookies(self):
         if not self.checked:
+            self.cookies = []
             if os.path.isdir(self.cookie_dir):
                 for file in os.listdir(self.cookie_dir):
                     if file.endswith(".txt"):
@@ -71,6 +74,7 @@ class YouTube:
                     resp.raise_for_status()
                     with open(f"{self.cookie_dir}/{name}.txt", "wb") as fw:
                         fw.write(await resp.read())
+        self.checked = False
         logger.info(f"Cookies saved in {self.cookie_dir}.")
 
     def valid(self, url: str) -> bool:
@@ -87,14 +91,15 @@ class YouTube:
             return None
         if results and results["result"]:
             data = results["result"][0]
+            duration = data.get("duration")
             return Track(
                 id=data.get("id"),
                 channel_name=data.get("channel", {}).get("name"),
-                duration=data.get("duration"),
-                duration_sec=utils.to_seconds(data.get("duration")),
+                duration=duration,
+                duration_sec=utils.to_seconds(duration) if duration else 0,
                 message_id=m_id,
-                title=data.get("title")[:25],
-                thumbnail=data.get("thumbnails", [{}])[-1].get("url").split("?")[0],
+                title=data.get("title", "")[:25],
+                thumbnail=data.get("thumbnails", [{}])[-1].get("url", "").split("?")[0],
                 url=data.get("link"),
                 view_count=data.get("viewCount", {}).get("short"),
                 video=video,
@@ -106,14 +111,15 @@ class YouTube:
         try:
             plist = await Playlist.get(url)
             for data in plist["videos"][:limit]:
+                duration = data.get("duration")
                 track = Track(
                     id=data.get("id"),
                     channel_name=data.get("channel", {}).get("name", ""),
-                    duration=data.get("duration"),
-                    duration_sec=utils.to_seconds(data.get("duration")),
-                    title=data.get("title")[:25],
-                    thumbnail=data.get("thumbnails")[-1].get("url").split("?")[0],
-                    url=data.get("link").split("&list=")[0],
+                    duration=duration,
+                    duration_sec=utils.to_seconds(duration) if duration else 0,
+                    title=data.get("title", "")[:25],
+                    thumbnail=data.get("thumbnails", [{}])[-1].get("url", "").split("?")[0],
+                    url=data.get("link", "").split("&list=")[0],
                     user=user,
                     view_count="",
                     video=video,
@@ -126,17 +132,18 @@ class YouTube:
     async def download(self, video_id: str, video: bool = False) -> str | None:
         os.makedirs("downloads", exist_ok=True)
         url = self.base + video_id
-        ext = "mp4" if video else "webm"
-        filename = f"downloads/{video_id}.{ext}"
 
-        if Path(filename).exists():
-            return filename
+        check_exts = ["mp4"] if video else ["m4a", "webm", "opus", "mp3"]
+        for ext in check_exts:
+            cached = f"downloads/{video_id}.{ext}"
+            if Path(cached).exists():
+                return cached
 
         cookie = self.get_cookies()
         fmt = (
             "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]/best"
             if video
-            else "bestaudio[ext=webm][acodec=opus]/bestaudio/best"
+            else "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
         )
 
         ydl_opts = {
@@ -146,14 +153,30 @@ class YouTube:
             "geo_bypass": True,
             "no_warnings": True,
             "overwrites": False,
+            "cachedir": False,
+            "concurrent_fragment_downloads": 4,
+            "http_chunk_size": 10485760,
+            "retries": 3,
+            "fragment_retries": 3,
+            "socket_timeout": 15,
             "logger": DummyLogger(),
             "nocheckcertificate": True,
             "cookiefile": cookie,
             "format": fmt,
             "remote_components": ["ejs:github"],
         }
+
         if video:
             ydl_opts["merge_output_format"] = "mp4"
+
+        if self.has_aria2:
+            ydl_opts["external_downloader"] = "aria2c"
+            ydl_opts["external_downloader_args"] = [
+                "-x", "16",
+                "-s", "16",
+                "-k", "1M",
+                "--quiet=true",
+            ]
 
         def _download():
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -173,4 +196,3 @@ class YouTube:
                     return None
 
         return await asyncio.to_thread(_download)
-        
