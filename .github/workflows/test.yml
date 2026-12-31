@@ -1,4 +1,4 @@
-name: Test
+name: Test Music Bot
 
 on:
   workflow_dispatch:
@@ -17,8 +17,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg and aria2
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg aria2 unzip curl
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
 
       - name: Install dependencies
         run: pip install -U -r requirements.txt
@@ -33,4 +38,4 @@ jobs:
           SESSION: ${{ secrets.SESSION }}
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
-        run: bash start
+        run: python3 -m FemlyMusic
