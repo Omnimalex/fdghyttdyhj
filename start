@@ -1,1 +1,7 @@
-uv run --no-sync python3 -m FemlyMusic
+#!/bin/bash
+
+if command -v uv >/dev/null 2>&1; then
+    uv run python3 -m FemlyMusic
+else
+    python3 -m FemlyMusic
+fi
